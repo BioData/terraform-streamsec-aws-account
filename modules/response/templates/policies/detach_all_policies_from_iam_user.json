@@ -1,0 +1,16 @@
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": [
+                "iam:ListAttachedUserPolicies",
+				"iam:DetachUserPolicy",
+				"iam:ListUserPolicies",
+				"iam:DeleteUserPolicy",
+				"iam:GetUser"
+            ],
+            "Resource": "*"
+        }
+    ]
+}

@@ -17,7 +17,7 @@ variable "lambda_name" {
 variable "lambda_cloudwatch_memory_size" {
   description = "The amount of memory in MB to allocate to the lambda function"
   type        = number
-  default     = 128
+  default     = 256
 }
 
 variable "lambda_cloudwatch_timeout" {
@@ -41,7 +41,7 @@ variable "lambda_source_code_bucket_prefix" {
 variable "lambda_cloudwatch_s3_source_code_key" {
   description = "The S3 key for the lambda source code"
   type        = string
-  default     = "50d1189c896f480d8d71b4c9f06f6da2"
+  default     = "628e4b1fa3fb5c2cdc11cd005a5cb7b4"
 }
 
 variable "lambda_layer_name" {
@@ -53,7 +53,7 @@ variable "lambda_layer_name" {
 variable "lambda_layer_s3_source_code_key" {
   description = "The S3 key for the lambda source code"
   type        = string
-  default     = "c926239718f432a2ee3d215de2c96aa2"
+  default     = "39da2545f7bd676864abe54c5fe45919"
 }
 
 variable "lambda_subnet_ids" {
@@ -137,7 +137,7 @@ variable "lambda_policy_path" {
 variable "lambda_runtime" {
   description = "(optional) overwrite hardcoded lambda compatible_runtimes and lambda_runtime"
   type        = string
-  default     = "nodejs20.x"
+  default     = "nodejs22.x"
   nullable    = false
 }
 
@@ -162,6 +162,148 @@ variable "iam_policy_tags" {
 variable "iam_activity_bucket_name" {
   description = "The name of the S3 bucket to store the iam activity logs"
   type        = string
+}
+
+variable "iam_activity_kms_key_arn" {
+  description = "(Optional) ARN of the KMS key used to encrypt objects in the IAM activity bucket (SSE-KMS), e.g. the CloudTrail CMK of an organization trail. Must be a full key ARN (arn:...:kms:...:key/...), not an alias ARN — IAM resource matching for kms:Decrypt only works against the key ARN. When set, the Lambda execution role is granted kms:Decrypt on this key. NOTE: the key's own policy must also allow the decrypt — the default CloudTrail CMK policy permits principals in the key's account, but a restricted key policy must additionally include this module's Lambda role."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.iam_activity_kms_key_arn == null || can(regex("^arn:aws[^:]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.iam_activity_kms_key_arn))
+    error_message = "iam_activity_kms_key_arn must be a full KMS key ARN (arn:<partition>:kms:<region>:<account-id>:key/<key-id>). Alias ARNs are not accepted: IAM policies cannot match a KMS key through its alias."
+  }
+}
+
+variable "iam_activity_s3_eventbridge_trigger" {
+  description = "Whether to create an eventbridge trigger for the S3 bucket instead of an event notification. Requires enabling eventbridge on bucket properties, see: https://docs.streamsec.io/docs/configure-s3-event-notifications-with-amazon-eventbridge"
+  type        = bool
+  default     = false
+}
+
+variable "iam_activity_manage_bucket_notification" {
+  description = "Whether the module manages the IAM activity bucket's S3 notification configuration. Set to false when the notification configuration is owned outside this module (e.g. a shared/organization trail bucket that already carries other integrations) — it is a single replace-all document, so letting the module write it would remove any existing notifications on the bucket. When false with iam_activity_s3_eventbridge_trigger = true, the module still creates its EventBridge rule/target/permission but EventBridge notifications must already be enabled on the bucket. When false with the default trigger, the module creates no trigger at all: drive the collector Lambda from your own EventBridge rule (target lambda_function_arn and add an aws_lambda_permission for events.amazonaws.com scoped to your rule's ARN). NOTE: flipping this to false on an EXISTING deployment destroys the module-managed notification resource, which clears the bucket's whole notification configuration; run `terraform state rm` on that resource first if the live configuration must be preserved. The resource to remove depends on the mode it was created in: `module.<name>.aws_s3_bucket_notification.iam_activity_s3_lambda_trigger[0]` with the default trigger, or `module.<name>.aws_s3_bucket_notification.bucket_notification[0]` when iam_activity_s3_eventbridge_trigger = true."
+  type        = bool
+  default     = true
+}
+
+variable "iam_activity_s3_eventbridge_rule_name" {
+  description = "The name of the eventbridge rule to create for the S3 bucket"
+  type        = string
+  default     = "streamsec-iam-activity-s3-eventbridge-rule"
+}
+
+variable "iam_activity_s3_eventbridge_rule_description" {
+  description = "The description of the eventbridge rule to create for the S3 bucket"
+  type        = string
+  default     = "Stream Security IAM Activity S3 EventBridge Rule"
+}
+
+################################################################################
+# API Gateway Access Logs S3 (existing bucket)
+################################################################################
+
+variable "apigateway_bucket_name" {
+  description = "(Optional) Name of an EXISTING S3 bucket (in the same region as this module's provider) that already receives API Gateway access logs (e.g. delivered via Kinesis Data Firehose). PREREQUISITE: EventBridge notifications must be enabled on the bucket, see: https://docs.streamsec.io/docs/configure-s3-event-notifications-with-amazon-eventbridge. When set, the module creates an EventBridge rule that forwards new objects to the collector Lambda. The bucket is NOT created or modified by this module. Must be a static string known at plan time, and must differ from iam_activity_bucket_name."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.apigateway_bucket_name == null || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.apigateway_bucket_name))
+    error_message = "apigateway_bucket_name must be a valid S3 bucket name (3-63 chars, lowercase letters, numbers, dots, hyphens)."
+  }
+}
+
+variable "apigateway_log_format" {
+  description = "The API Gateway access log format string configured on the API stage (JSON or delimited $context.* format). REQUIRED when apigateway_bucket_name is set — the collector uses it to parse the log lines and ignores API Gateway objects without it."
+  type        = string
+  default     = null
+}
+
+variable "apigateway_s3_key_prefix" {
+  description = "(Optional) S3 key prefix of the API Gateway access log objects (e.g. the Firehose delivery prefix). When set, the EventBridge rule only matches objects under this prefix, the Lambda's s3:GetObject permission is scoped to it, and the collector filters object keys by it."
+  type        = string
+  default     = null
+}
+
+variable "apigateway_kms_key_arn" {
+  description = "(Optional) ARN of the KMS key used to encrypt objects in the API Gateway bucket (SSE-KMS). Must be a full key ARN, not an alias ARN. When set, the Lambda execution role is granted kms:Decrypt on this key."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.apigateway_kms_key_arn == null || can(regex("^arn:aws[^:]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.apigateway_kms_key_arn))
+    error_message = "apigateway_kms_key_arn must be a full KMS key ARN (arn:<partition>:kms:<region>:<account-id>:key/<key-id>). Alias ARNs are not accepted: IAM policies cannot match a KMS key through its alias."
+  }
+}
+
+variable "apigateway_s3_eventbridge_rule_name" {
+  description = "The name of the EventBridge rule to create for the API Gateway access logs S3 bucket. Defaults to a unique name derived from the bucket name."
+  type        = string
+  default     = null
+}
+
+variable "apigateway_s3_eventbridge_rule_description" {
+  description = "The description of the EventBridge rule to create for the API Gateway access logs S3 bucket"
+  type        = string
+  default     = "Stream Security API Gateway Access Logs S3 EventBridge Rule"
+}
+
+################################################################################
+# S3 Access Logs S3 (existing bucket)
+################################################################################
+
+variable "s3_access_logs_bucket_name" {
+  description = "(Optional) Name of an EXISTING S3 bucket (in the same region as this module's provider) that is the target of S3 server access logging. PREREQUISITE: EventBridge notifications must be enabled on the bucket, see: https://docs.streamsec.io/docs/configure-s3-event-notifications-with-amazon-eventbridge. When set, the module creates an EventBridge rule that forwards new objects to the collector Lambda. The bucket is NOT created or modified by this module. Must be a static string known at plan time, and must differ from iam_activity_bucket_name."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.s3_access_logs_bucket_name == null || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.s3_access_logs_bucket_name))
+    error_message = "s3_access_logs_bucket_name must be a valid S3 bucket name (3-63 chars, lowercase letters, numbers, dots, hyphens)."
+  }
+}
+
+variable "s3_access_logs_key_prefix" {
+  description = "(Optional) S3 key prefix of the S3 access log objects (the target prefix configured on server access logging). When set, the EventBridge rule only matches objects under this prefix and the Lambda's s3:GetObject permission is scoped to it."
+  type        = string
+  default     = null
+}
+
+variable "s3_access_logs_kms_key_arn" {
+  description = "(Optional) ARN of the KMS key used to encrypt objects in the S3 access logs bucket (SSE-KMS). Must be a full key ARN, not an alias ARN. When set, the Lambda execution role is granted kms:Decrypt on this key."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.s3_access_logs_kms_key_arn == null || can(regex("^arn:aws[^:]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.s3_access_logs_kms_key_arn))
+    error_message = "s3_access_logs_kms_key_arn must be a full KMS key ARN (arn:<partition>:kms:<region>:<account-id>:key/<key-id>). Alias ARNs are not accepted: IAM policies cannot match a KMS key through its alias."
+  }
+}
+
+################################################################################
+# ALB Access Logs S3 (existing bucket)
+################################################################################
+
+variable "alb_access_logs_bucket_name" {
+  description = "(Optional) Name of an EXISTING S3 bucket (in the same region as this module's provider) that is the target of ALB/ELB access logging. PREREQUISITE: EventBridge notifications must be enabled on the bucket, see: https://docs.streamsec.io/docs/configure-s3-event-notifications-with-amazon-eventbridge. When set, the module creates an EventBridge rule that forwards new objects to the collector Lambda. The bucket is NOT created or modified by this module. Must be a static string known at plan time, and must differ from iam_activity_bucket_name."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.alb_access_logs_bucket_name == null || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.alb_access_logs_bucket_name))
+    error_message = "alb_access_logs_bucket_name must be a valid S3 bucket name (3-63 chars, lowercase letters, numbers, dots, hyphens)."
+  }
+}
+
+variable "alb_access_logs_key_prefix" {
+  description = "(Optional) S3 key prefix of the ALB access log objects (the prefix configured on the load balancer's access_logs attribute). When set, the EventBridge rule only matches objects under this prefix and the Lambda's s3:GetObject permission is scoped to it."
+  type        = string
+  default     = null
+}
+
+variable "alb_access_logs_kms_key_arn" {
+  description = "(Optional) ARN of the KMS key used to encrypt objects in the ALB access logs bucket (SSE-KMS). Must be a full key ARN, not an alias ARN. When set, the Lambda execution role is granted kms:Decrypt on this key."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.alb_access_logs_kms_key_arn == null || can(regex("^arn:aws[^:]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.alb_access_logs_kms_key_arn))
+    error_message = "alb_access_logs_kms_key_arn must be a full KMS key ARN (arn:<partition>:kms:<region>:<account-id>:key/<key-id>). Alias ARNs are not accepted: IAM policies cannot match a KMS key through its alias."
+  }
 }
 
 ################################################################################

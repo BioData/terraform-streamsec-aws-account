@@ -1,6 +1,12 @@
 # StreamSec - AWS Account Integration using Terraform
 Terraform module for AWS tenant
 
+To connect a whole AWS organization, use [`modules/organization`](modules/organization).
+
+To connect an S3 bucket of logs, use [`modules/log-source`](modules/log-source).
+
+To send EKS audit logs, use [`modules/eks-audit-logs`](modules/eks-audit-logs).
+
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
@@ -8,7 +14,7 @@ Terraform module for AWS tenant
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.0 |
 | <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 3.0 |
-| <a name="requirement_streamsec"></a> [streamsec](https://github.com/streamsec-terraform/terraform-provider-streamsec) | >= 1.7 |
+| <a name="requirement_streamsec"></a> [streamsec](#requirement\_streamsec) | >= 1.7 |
 | <a name="requirement_time"></a> [time](#requirement\_time) | >= 0.11 |
 
 ## Providers
@@ -16,12 +22,12 @@ Terraform module for AWS tenant
 | Name | Version |
 |------|---------|
 | <a name="provider_aws"></a> [aws](#provider\_aws) | >= 3.0 |
-| <a name="provider_streamsec"></a> [streamsec](https://github.com/streamsec-terraform/terraform-provider-streamsec) | >= 1.7 |
+| <a name="provider_streamsec"></a> [streamsec](#provider\_streamsec) | >= 1.7 |
 | <a name="provider_time"></a> [time](#provider\_time) | >= 0.11 |
 
 ## Modules
 
-No any additional modules are required.
+No modules.
 
 ## Resources
 
@@ -30,6 +36,7 @@ No any additional modules are required.
 | [aws_cloudtrail.streamsec_cloudtrail](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudtrail) | resource |
 | [aws_iam_policy.streamsec_policy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy) | resource |
 | [aws_iam_role.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
+| [aws_iam_role_policy_attachment.security_reviewer_policy_attachment](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.streamsec_policy_attachment](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_s3_bucket.streamsec_cloudtrail_bucket](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket) | resource |
 | [aws_s3_bucket_policy.s3_cloudtrail_policy_attachment](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_policy) | resource |
@@ -52,6 +59,7 @@ No any additional modules are required.
 | <a name="input_cloudtrail_name"></a> [cloudtrail\_name](#input\_cloudtrail\_name) | Name of the CloudTrail to create | `string` | `"streamsec-real-time-cloudtrail"` | no |
 | <a name="input_cloudtrail_tags"></a> [cloudtrail\_tags](#input\_cloudtrail\_tags) | tags for cloudtrail | `map(string)` | `{}` | no |
 | <a name="input_create_cloudtrail"></a> [create\_cloudtrail](#input\_create\_cloudtrail) | Whether to create a CloudTrail for the AWS account | `bool` | `false` | no |
+| <a name="input_external_id"></a> [external\_id](#input\_external\_id) | Optional pre-shared external ID (8-character uppercase alphanumeric) to use in the IAM role trust policy. If omitted, Stream Security generates one automatically. | `string` | `null` | no |
 | <a name="input_iam_policy_description"></a> [iam\_policy\_description](#input\_iam\_policy\_description) | Description to use on IAM policy created | `string` | `"Stream Security IAM Policy"` | no |
 | <a name="input_iam_policy_name"></a> [iam\_policy\_name](#input\_iam\_policy\_name) | Name to use on IAM policy created | `string` | `"streamsec-policy"` | no |
 | <a name="input_iam_policy_path"></a> [iam\_policy\_path](#input\_iam\_policy\_path) | IAM policy path | `string` | `null` | no |

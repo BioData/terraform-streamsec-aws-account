@@ -41,7 +41,7 @@ variable "lambda_source_code_bucket_prefix" {
 variable "lambda_cloudwatch_s3_source_code_key" {
   description = "The S3 key for the lambda source code"
   type        = string
-  default     = "50d1189c896f480d8d71b4c9f06f6da2"
+  default     = "628e4b1fa3fb5c2cdc11cd005a5cb7b4"
 }
 
 variable "lambda_layer_name" {
@@ -53,7 +53,7 @@ variable "lambda_layer_name" {
 variable "lambda_layer_s3_source_code_key" {
   description = "The S3 key for the lambda source code"
   type        = string
-  default     = "c926239718f432a2ee3d215de2c96aa2"
+  default     = "39da2545f7bd676864abe54c5fe45919"
 }
 
 variable "lambda_subnet_ids" {
@@ -110,6 +110,12 @@ variable "lambda_iam_role_tags" {
   default     = {}
 }
 
+variable "lambda_function_tags" {
+  description = "A map of additional tags to add to the Lambda function"
+  type        = map(string)
+  default     = {}
+}
+
 variable "lambda_policy_name" {
   description = "Name to use on IAM policy created"
   type        = string
@@ -134,12 +140,24 @@ variable "lambda_policy_path" {
   default     = null
 }
 
+variable "lambda_iam_policy_tags" {
+  description = "A map of additional tags to add to the Lambda IAM policy"
+  type        = map(string)
+  default     = {}
+}
+
+variable "lambda_secret_tags" {
+  description = "A map of additional tags to add to the Secrets Manager secret"
+  type        = map(string)
+  default     = {}
+}
+
 ################################################################################
 # FlowLogs S3
 ################################################################################
 
 variable "create_flowlogs_bucket" {
-  description = "Whether to create an S3 bucket to store the flow logs"
+  description = "Whether to create an S3 bucket to store the flow logs (using this will also create the flow logs)"
   type        = bool
   default     = false
 }
@@ -160,6 +178,24 @@ variable "flowlogs_bucket_force_destroy" {
   description = "A boolean that indicates all objects should be deleted from the bucket so that the bucket can be destroyed without error"
   type        = bool
   default     = true
+}
+
+variable "flowlogs_s3_eventbridge_trigger" {
+  description = "Whether to create an eventbridge trigger for the S3 bucket instead of an event notification. Requires enabling eventbridge on bucket properties, see: https://docs.streamsec.io/docs/configure-s3-event-notifications-with-amazon-eventbridge"
+  type        = bool
+  default     = false
+}
+
+variable "flowlogs_eventbridge_rule_name" {
+  description = "The name of the eventbridge rule to create for the S3 bucket"
+  type        = string
+  default     = "streamsec-flowlogs-s3-eventbridge-rule"
+}
+
+variable "flowlogs_eventbridge_rule_description" {
+  description = "The description of the eventbridge rule to create for the S3 bucket"
+  type        = string
+  default     = "Stream Security FlowLogs S3 EventBridge Rule"
 }
 
 variable "vpc_ids" {
@@ -198,6 +234,52 @@ variable "flowlogs_bucket_lifecycle_rule" {
 
 variable "tags" {
   description = "A map of global tags to add to all created resources"
+  type        = map(string)
+  default     = {}
+}
+
+################################################################################
+# Private Link
+################################################################################
+
+variable "enable_privatelink" {
+  description = "Create an Interface VPC Endpoint for StreamSecurity"
+  type        = bool
+  default     = false
+}
+
+variable "privatelink_service_name" {
+  description = "StreamSecurity AWS PrivateLink service name for your region (from StreamSecurity)"
+  type        = string
+  default     = null
+}
+
+variable "vpc_id" {
+  description = "VPC ID where the Interface Endpoint will be created"
+  type        = string
+  default     = null
+}
+
+variable "private_subnet_ids" {
+  description = "Private subnet IDs for the Interface Endpoint"
+  type        = list(string)
+  default     = []
+}
+
+variable "privatelink_security_group_id" {
+  description = "Optional existing SG ID allowing egress 443 to the endpoint. If null, the module creates one."
+  type        = string
+  default     = null
+}
+
+variable "enable_privatelink_private_dns" {
+  description = "Enable Private DNS on the VPC Endpoint (recommended)"
+  type        = bool
+  default     = true
+}
+
+variable "privatelink_tags" {
+  description = "Tags for PrivateLink resources"
   type        = map(string)
   default     = {}
 }

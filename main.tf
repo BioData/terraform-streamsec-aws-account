@@ -6,6 +6,7 @@ resource "streamsec_aws_account" "this" {
   cloud_account_id = data.aws_caller_identity.current.account_id
   display_name     = var.aws_account_display_name
   cloud_regions    = var.aws_account_regions
+  external_id      = var.external_id
 }
 
 locals {
@@ -72,6 +73,11 @@ resource "aws_iam_role_policy_attachment" "streamsec_policy_attachment" {
   policy_arn = aws_iam_policy.streamsec_policy[count.index].arn
 }
 
+resource "aws_iam_role_policy_attachment" "security_reviewer_policy_attachment" {
+  role       = aws_iam_role.this.name
+  policy_arn = "arn:aws:iam::aws:policy/SecurityAudit"
+}
+
 resource "time_sleep" "wait" {
   depends_on      = [aws_iam_role_policy_attachment.streamsec_policy_attachment]
   create_duration = "15s"
@@ -80,7 +86,7 @@ resource "time_sleep" "wait" {
 
 resource "streamsec_aws_account_ack" "this" {
   cloud_account_id = data.aws_caller_identity.current.account_id
-  stack_region     = data.aws_region.current.name
+  stack_region     = data.aws_region.current.region
   role_arn         = aws_iam_role.this.arn
   depends_on       = [time_sleep.wait]
 }

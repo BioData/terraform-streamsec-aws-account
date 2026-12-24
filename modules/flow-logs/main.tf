@@ -6,7 +6,15 @@ data "streamsec_aws_account" "this" {
 }
 
 locals {
-  lambda_source_code_bucket = "${var.lambda_source_code_bucket_prefix}-${data.aws_region.current.name}"
+  lambda_source_code_bucket = "${var.lambda_source_code_bucket_prefix}-${data.aws_region.current.region}"
+
+  # Use the privatelink endpoint if available, otherwise null
+  pl_dns_name = module.privatelink.streamsec_endpoint
+
+  # Final API URL: use PrivateLink only when enabled *and* we have a DNS name
+  effective_api_url = (
+    var.enable_privatelink && local.pl_dns_name != null
+  ) ? "https://${local.pl_dns_name}" : data.streamsec_host.this.url
 }
 
 ################################################################################
@@ -71,6 +79,7 @@ resource "aws_iam_policy" "lambda_exec_policy" {
     ]
 
   })
+  tags = merge(var.tags, var.lambda_iam_policy_tags)
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_flowlogs_execution_role_policy_attachment" {
@@ -87,6 +96,7 @@ resource "aws_secretsmanager_secret" "streamsec_collection_secret" {
   name                    = var.collection_flowlogs_token_secret_name
   description             = "Stream Security Collection Token"
   recovery_window_in_days = 0
+  tags                    = merge(var.tags, var.lambda_secret_tags)
 }
 
 resource "aws_secretsmanager_secret_version" "streamsec_collection_secret_version" {
@@ -99,14 +109,14 @@ resource "aws_lambda_layer_version" "streamsec_lambda_layer" {
   s3_bucket           = local.lambda_source_code_bucket
   s3_key              = var.lambda_layer_s3_source_code_key
   layer_name          = var.lambda_layer_name
-  compatible_runtimes = ["nodejs20.x"]
+  compatible_runtimes = ["nodejs22.x"]
 }
 
 resource "aws_lambda_function" "streamsec_flowlogs_lambda" {
   function_name = var.lambda_name
   role          = aws_iam_role.lambda_execution_role.arn
   handler       = "src/handler.s3Collector"
-  runtime       = "nodejs20.x"
+  runtime       = "nodejs22.x"
   memory_size   = var.lambda_cloudwatch_memory_size
   timeout       = var.lambda_cloudwatch_timeout
   s3_bucket     = local.lambda_source_code_bucket
@@ -114,19 +124,20 @@ resource "aws_lambda_function" "streamsec_flowlogs_lambda" {
   layers        = [aws_lambda_layer_version.streamsec_lambda_layer.arn]
 
   vpc_config {
-    subnet_ids         = var.lambda_subnet_ids
-    security_group_ids = var.lambda_security_group_ids
+    subnet_ids         = var.enable_privatelink && var.private_subnet_ids != null ? var.private_subnet_ids : var.lambda_subnet_ids
+    security_group_ids = var.enable_privatelink ? concat(var.lambda_security_group_ids, [module.privatelink.privatelink_security_group_id]) : var.lambda_security_group_ids
   }
 
   environment {
     variables = {
-      API_URL     = data.streamsec_host.this.url
+      API_URL     = local.effective_api_url
       SECRET_NAME = var.collection_flowlogs_token_secret_name
       BATCH_SIZE  = var.lambda_batch_size
       ENV         = "production"
       NODE_ENV    = "production"
     }
   }
+  tags = merge(var.tags, var.lambda_function_tags)
 }
 
 resource "aws_lambda_function_event_invoke_config" "streamsec_options_cloudwatch" {
@@ -171,6 +182,7 @@ resource "aws_flow_log" "streamsec_flowlogs" {
 }
 
 resource "aws_s3_bucket_notification" "flowlogs_s3_lambda_trigger" {
+  count  = var.flowlogs_s3_eventbridge_trigger ? 0 : 1
   bucket = data.aws_s3_bucket.flowlogs_bucket.id
   lambda_function {
     lambda_function_arn = aws_lambda_function.streamsec_flowlogs_lambda.arn
@@ -178,6 +190,47 @@ resource "aws_s3_bucket_notification" "flowlogs_s3_lambda_trigger" {
   }
 
   depends_on = [aws_lambda_permission.streamsec_flowlogs_allow_s3_invoke]
+}
+
+moved {
+  from = aws_s3_bucket_notification.flowlogs_s3_lambda_trigger
+  to   = aws_s3_bucket_notification.flowlogs_s3_lambda_trigger[0]
+}
+
+resource "aws_s3_bucket_notification" "bucket_notification" {
+  count       = var.flowlogs_s3_eventbridge_trigger ? 1 : 0
+  bucket      = data.aws_s3_bucket.flowlogs_bucket.id
+  eventbridge = true
+}
+
+resource "aws_cloudwatch_event_rule" "flowlogs_s3_eventbridge_trigger" {
+  count       = var.flowlogs_s3_eventbridge_trigger ? 1 : 0
+  name        = var.flowlogs_eventbridge_rule_name
+  description = var.flowlogs_eventbridge_rule_description
+  event_pattern = jsonencode({
+    source      = ["aws.s3"],
+    detail-type = ["Object Created"],
+    detail = {
+      bucket = {
+        name = [var.flowlogs_bucket_name]
+      }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "flowlogs_s3_eventbridge_target" {
+  count = var.flowlogs_s3_eventbridge_trigger ? 1 : 0
+  rule  = aws_cloudwatch_event_rule.flowlogs_s3_eventbridge_trigger[0].name
+  arn   = aws_lambda_function.streamsec_flowlogs_lambda.arn
+}
+
+resource "aws_lambda_permission" "flowlogs_s3_allow_invoke" {
+  count         = var.flowlogs_s3_eventbridge_trigger ? 1 : 0
+  statement_id  = "AllowInvocationFromEventBridge"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.streamsec_flowlogs_lambda.arn
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.flowlogs_s3_eventbridge_trigger[0].arn
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "flowlogs_bucket_config" {
@@ -193,4 +246,13 @@ resource "aws_s3_bucket_lifecycle_configuration" "flowlogs_bucket_config" {
     }
     status = var.flowlogs_bucket_lifecycle_rule[0].status
   }
+}
+
+################################################################################
+# Private Link
+################################################################################
+resource "aws_iam_role_policy_attachment" "lambda_vpc_access" {
+  count      = var.enable_privatelink ? 1 : 0
+  role       = aws_iam_role.lambda_execution_role.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }

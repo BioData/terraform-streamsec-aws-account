@@ -17,7 +17,7 @@ variable "lambda_name" {
 variable "lambda_cloudwatch_memory_size" {
   description = "The amount of memory in MB to allocate to the lambda function"
   type        = number
-  default     = 128
+  default     = 256
 }
 
 variable "lambda_cloudwatch_timeout" {
@@ -35,7 +35,7 @@ variable "lambda_source_code_bucket_prefix" {
 variable "lambda_cloudwatch_s3_source_code_key" {
   description = "The S3 key for the lambda source code"
   type        = string
-  default     = "50d1189c896f480d8d71b4c9f06f6da2"
+  default     = "628e4b1fa3fb5c2cdc11cd005a5cb7b4"
 }
 
 variable "lambda_layer_name" {
@@ -47,7 +47,7 @@ variable "lambda_layer_name" {
 variable "lambda_layer_s3_source_code_key" {
   description = "The S3 key for the lambda source code"
   type        = string
-  default     = "c926239718f432a2ee3d215de2c96aa2"
+  default     = "39da2545f7bd676864abe54c5fe45919"
 }
 
 variable "lambda_subnet_ids" {
@@ -137,8 +137,14 @@ variable "lambda_policy_path" {
 variable "lambda_runtime" {
   description = "(optional) overwrite hardcoded lambda compatible_runtimes and lambda_runtime"
   type        = string
-  default     = "nodejs20.x"
+  default     = "nodejs22.x"
   nullable    = false
+}
+
+variable "cloudwatch_event_rules_prefix" {
+  description = "Prefix to use for the CloudWatch event rules"
+  type        = string
+  default     = "streamsec-"
 }
 
 variable "iam_policy_tags" {
@@ -156,4 +162,126 @@ variable "tags" {
   description = "A map of global tags to add to all created resources"
   type        = map(string)
   default     = {}
+}
+
+################################################################################
+# Private Link
+################################################################################
+
+variable "enable_privatelink" {
+  description = "Create an Interface VPC Endpoint for StreamSecurity"
+  type        = bool
+  default     = false
+}
+
+variable "privatelink_service_name" {
+  description = "StreamSecurity AWS PrivateLink service name for your region (from StreamSecurity)"
+  type        = string
+  default     = null
+}
+
+variable "vpc_id" {
+  description = "VPC ID where the Interface Endpoint will be created"
+  type        = string
+  default     = null
+}
+
+variable "private_subnet_ids" {
+  description = "Private subnet IDs for the Interface Endpoint"
+  type        = list(string)
+  default     = []
+}
+
+variable "privatelink_security_group_id" {
+  description = "Optional existing SG ID allowing egress 443 to the endpoint. If null, the module creates one."
+  type        = string
+  default     = null
+}
+
+variable "enable_privatelink_private_dns" {
+  description = "Enable Private DNS on the VPC Endpoint (recommended)"
+  type        = bool
+  default     = true
+}
+
+variable "privatelink_tags" {
+  description = "Tags for PrivateLink resources"
+  type        = map(string)
+  default     = {}
+}
+
+################################################################################
+# Centralized CloudWatch Logs Collection
+################################################################################
+
+variable "central_cloudtrail_log_groups" {
+  description = "(Optional) List of existing CloudWatch Logs log groups containing CloudTrail logs"
+  type        = list(string)
+  default     = []
+}
+
+variable "central_vpc_flow_logs_log_groups" {
+  description = "(Optional) List of existing CloudWatch Logs log groups containing VPC Flow Logs"
+  type        = list(string)
+  default     = []
+}
+
+variable "central_vpc_flow_logs_fields" {
+  description = "(Optional) Space-separated flow log field names. Empty = default 14-field format"
+  type        = string
+  default     = ""
+}
+
+variable "central_eks_audit_log_groups" {
+  description = "(Optional) List of existing CloudWatch Logs log groups containing EKS audit logs"
+  type        = list(string)
+  default     = []
+}
+
+variable "central_route53_log_groups" {
+  description = "(Optional) List of existing CloudWatch Logs log groups containing Route53 DNS query logs"
+  type        = list(string)
+  default     = []
+}
+
+variable "central_bedrock_log_groups" {
+  description = "(Optional) List of existing CloudWatch Logs log groups containing Bedrock model invocation logs"
+  type        = list(string)
+  default     = []
+}
+
+variable "central_apigateway_log_groups" {
+  description = "(Optional) List of existing CloudWatch Logs log groups containing API Gateway access logs (REST, HTTP, or WebSocket APIs)"
+  type        = list(string)
+  default     = []
+}
+
+variable "central_apigateway_log_format" {
+  description = "The API Gateway access log format string configured on the API stage(s) feeding central_apigateway_log_groups / central_kinesis_stream_arns. REQUIRED for the collector to parse those logs; without it API Gateway log lines are skipped."
+  type        = string
+  default     = null
+}
+
+variable "central_kinesis_stream_arns" {
+  description = "(Optional) List of Kinesis Data Stream ARNs receiving CloudWatch Logs"
+  type        = list(string)
+  default     = []
+}
+
+variable "central_kinesis_memory_size" {
+  description = "Memory in MB for the Lambda function when consuming from Kinesis"
+  type        = number
+  default     = 512
+}
+
+variable "central_kinesis_batch_size" {
+  description = "Max records per Lambda invocation from Kinesis"
+  type        = number
+  default     = 200
+}
+
+variable "central_kinesis_batch_window" {
+  description = "Max seconds to buffer Kinesis records before invoking Lambda"
+  type        = number
+  default     = 60
 }

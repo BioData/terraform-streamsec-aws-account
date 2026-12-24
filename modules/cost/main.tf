@@ -6,7 +6,7 @@ data "streamsec_aws_account" "this" {
 }
 
 locals {
-  lambda_source_code_bucket = "${var.lambda_source_code_bucket_prefix}-${data.aws_region.current.name}"
+  lambda_source_code_bucket = "${var.lambda_source_code_bucket_prefix}-${data.aws_region.current.region}"
 }
 
 resource "random_uuid" "external_id" {}
@@ -128,6 +128,7 @@ resource "aws_iam_policy" "lambda_exec_policy" {
       }
     ]
   })
+  tags = merge(var.tags, var.lambda_iam_policy_tags)
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_cost_execution_role_policy_attachment" {
@@ -144,6 +145,7 @@ resource "aws_secretsmanager_secret" "streamsec_collection_secret" {
   name                    = var.collection_cost_token_secret_name
   description             = "Stream Security Collection Token"
   recovery_window_in_days = 0
+  tags                    = merge(var.tags, var.lambda_secret_tags)
 }
 
 resource "aws_secretsmanager_secret_version" "streamsec_collection_secret_version" {
@@ -155,7 +157,7 @@ resource "aws_lambda_function" "streamsec_cost_lambda" {
   function_name = var.lambda_name
   role          = aws_iam_role.lambda_execution_role.arn
   handler       = "src/handler.costCollector"
-  runtime       = "nodejs20.x"
+  runtime       = "nodejs22.x"
   memory_size   = var.lambda_cloudwatch_memory_size
   timeout       = var.lambda_cloudwatch_timeout
   s3_bucket     = local.lambda_source_code_bucket
@@ -174,6 +176,7 @@ resource "aws_lambda_function" "streamsec_cost_lambda" {
       NODE_ENV    = "production"
     }
   }
+  tags = merge(var.tags, var.lambda_function_tags)
 }
 
 resource "aws_lambda_function_event_invoke_config" "streamsec_options_cloudwatch" {
@@ -252,6 +255,7 @@ resource "aws_s3_bucket_policy" "s3_cloudtrail_policy_attachment" {
 }
 
 resource "aws_s3_bucket_notification" "cost_s3_lambda_trigger" {
+  count  = var.cost_s3_eventbridge_trigger ? 0 : 1
   bucket = data.aws_s3_bucket.cost_bucket.id
   lambda_function {
     lambda_function_arn = aws_lambda_function.streamsec_cost_lambda.arn
@@ -259,6 +263,47 @@ resource "aws_s3_bucket_notification" "cost_s3_lambda_trigger" {
   }
 
   depends_on = [aws_lambda_permission.streamsec_cost_allow_s3_invoke]
+}
+
+moved {
+  from = aws_s3_bucket_notification.cost_s3_lambda_trigger
+  to   = aws_s3_bucket_notification.cost_s3_lambda_trigger[0]
+}
+
+resource "aws_s3_bucket_notification" "bucket_notification" {
+  count       = var.cost_s3_eventbridge_trigger ? 1 : 0
+  bucket      = data.aws_s3_bucket.cost_bucket.id
+  eventbridge = true
+}
+
+resource "aws_cloudwatch_event_rule" "cost_s3_eventbridge_trigger" {
+  count       = var.cost_s3_eventbridge_trigger ? 1 : 0
+  name        = var.cost_eventbridge_rule_name
+  description = var.cost_eventbridge_rule_description
+  event_pattern = jsonencode({
+    source      = ["aws.s3"],
+    detail-type = ["Object Created"],
+    detail = {
+      bucket = {
+        name = [var.cost_bucket_name]
+      }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "cost_s3_eventbridge_target" {
+  count = var.cost_s3_eventbridge_trigger ? 1 : 0
+  rule  = aws_cloudwatch_event_rule.cost_s3_eventbridge_trigger[0].name
+  arn   = aws_lambda_function.streamsec_cost_lambda.arn
+}
+
+resource "aws_lambda_permission" "cost_s3_allow_invoke" {
+  count         = var.cost_s3_eventbridge_trigger ? 1 : 0
+  statement_id  = "AllowInvocationFromEventBridge"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.streamsec_cost_lambda.arn
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.cost_s3_eventbridge_trigger[0].arn
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "cost_bucket_config" {
@@ -285,6 +330,8 @@ resource "aws_cur_report_definition" "cur_report_definition" {
   additional_schema_elements = ["RESOURCES"]
   s3_bucket                  = data.aws_s3_bucket.cost_bucket.bucket
   s3_region                  = "us-east-1"
+  s3_prefix                  = var.cur_prefix
+  tags                       = merge(var.tags, var.cur_report_tags)
 }
 
 resource "streamsec_aws_cost_ack" "this" {

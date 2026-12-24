@@ -112,7 +112,7 @@ variable "lambda_source_code_bucket_prefix" {
 variable "lambda_cloudwatch_s3_source_code_key" {
   description = "The S3 key for the lambda source code"
   type        = string
-  default     = "fccdf51e8501d87a570ba11a49eaf12c"
+  default     = "a86aaf6437c736a5b0cd76fcac094e87"
 }
 
 variable "lambda_subnet_ids" {
@@ -169,6 +169,12 @@ variable "lambda_iam_role_tags" {
   default     = {}
 }
 
+variable "lambda_function_tags" {
+  description = "A map of additional tags to add to the Lambda function"
+  type        = map(string)
+  default     = {}
+}
+
 variable "lambda_policy_name" {
   description = "Name to use on IAM policy created"
   type        = string
@@ -191,6 +197,18 @@ variable "lambda_policy_path" {
   description = "IAM policy path"
   type        = string
   default     = null
+}
+
+variable "lambda_iam_policy_tags" {
+  description = "A map of additional tags to add to the Lambda IAM policy"
+  type        = map(string)
+  default     = {}
+}
+
+variable "lambda_secret_tags" {
+  description = "A map of additional tags to add to the Secrets Manager secret"
+  type        = map(string)
+  default     = {}
 }
 
 ################################################################################
@@ -219,6 +237,24 @@ variable "cost_bucket_force_destroy" {
   description = "A boolean that indicates all objects should be deleted from the bucket so that the bucket can be destroyed without error"
   type        = bool
   default     = true
+}
+
+variable "cost_s3_eventbridge_trigger" {
+  description = "Whether to create an eventbridge trigger for the S3 bucket instead of an event notification. Requires enabling eventbridge on bucket properties, see: https://docs.streamsec.io/docs/configure-s3-event-notifications-with-amazon-eventbridge"
+  type        = bool
+  default     = false
+}
+
+variable "cost_eventbridge_rule_name" {
+  description = "The name of the eventbridge rule to create for the S3 bucket"
+  type        = string
+  default     = "streamsec-cost-s3-eventbridge-rule"
+}
+
+variable "cost_eventbridge_rule_description" {
+  description = "The description of the eventbridge rule to create for the S3 bucket"
+  type        = string
+  default     = "Stream Security Cost S3 EventBridge Rule"
 }
 
 variable "cost_bucket_tags" {
@@ -265,6 +301,12 @@ variable "cur_time_unit" {
   description = "The time unit for the CUR report"
   type        = string
   default     = "DAILY"
+}
+
+variable "cur_report_tags" {
+  description = "A map of additional tags to add to the CUR report definition"
+  type        = map(string)
+  default     = {}
 }
 
 ################################################################################
