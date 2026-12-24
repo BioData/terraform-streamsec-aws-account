@@ -262,6 +262,8 @@ resource "aws_s3_bucket_notification" "cost_s3_lambda_trigger" {
     events              = ["s3:ObjectCreated:*"]
   }
 
+  eventbridge = var.enable_eventbridge
+
   depends_on = [aws_lambda_permission.streamsec_cost_allow_s3_invoke]
 }
 

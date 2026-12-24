@@ -257,6 +257,12 @@ variable "cost_eventbridge_rule_description" {
   default     = "Stream Security Cost S3 EventBridge Rule"
 }
 
+variable "enable_eventbridge" {
+  description = "Whether to also enable Amazon EventBridge notifications on the cost bucket when the cost Lambda is triggered by the S3 event notification (cost_s3_eventbridge_trigger = false). The module manages the bucket's whole notification configuration, so EventBridge is turned off on the bucket unless this is true. When true, S3 sends all of the bucket's events to the default event bus; the module creates no EventBridge rule for them, and a rule of your own that targets the cost Lambda would invoke it twice per object. Has no effect when cost_s3_eventbridge_trigger = true, where EventBridge is always enabled."
+  type        = bool
+  default     = false
+}
+
 variable "cost_bucket_tags" {
   description = "A map of additional tags to add to the S3 bucket created"
   type        = map(string)
